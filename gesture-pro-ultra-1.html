@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>NEXUS AI — Ultra Gesture & Face Pro</title>
+
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;500;700&display=swap" rel="stylesheet">
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+
+:root{
+  --cyan:#00f5ff;
+  --magenta:#ff00aa;
+  --green:#00ff88;
+  --orange:#ff6b00;
+  --yellow:#ffe000;
+  --dark:#020812;
+}
+
+body{
+  overflow:hidden;
+  background:var(--dark);
+  font-family:'Rajdhani',sans-serif;
+  color:#fff;
+  cursor:none;
+}
+
+/* Cursor */
+#cursor{
+  position:fixed;
+  width:18px;height:18px;
+  border:2px solid var(--cyan);
+  border-radius:50%;
+  pointer-events:none;
+  z-index:9999;
+  transform:translate(-50%,-50%);
+  transition:.08s;
+  box-shadow:0 0 10px var(--cyan);
+}
+
+video{
+  position:fixed;top:0;left:0;
+  width:100%;height:100%;
+  object-fit:cover;
+  transform:scaleX(-1);
+  filter:brightness(.55) saturate(1.2) contrast(1.1);
+  z-index:1;
+}
+
+canvas{
+  position:fixed;top:0;left:0;
+  width:100%;height:100%;
+  z-index:2;
+  pointer-events:none;
+}
+
+/* Scanlines */
+.scanlines{
+  position:fixed;inset:0;
+  background:repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0,245,255,.018) 2px,
+    rgba(0,245,255,.018) 4px
+  );
+  z-index:3;
+  pointer-events:none;
+}
+
+/* Corner decorations */
+.corner{
+  position:fixed;
+  width:60px;height:60px;
+  z-index:6;
+  pointer-events:none;
+}
+.corner.tl{top:12px;left:12px;border-top:2px solid var(--cyan);border-left:2px solid var(--cyan);}
+.corner.tr{top:12px;right:12px;border-top:2px solid var(--cyan);border-right:2px solid var(--cyan);}
+.corner.bl{bottom:12px;left:12px;border-bottom:2px solid var(--cyan);border-left:2px solid var(--cyan);}
+.corner.br{bottom:12px;right:12px;border-bottom:2px solid var(--cyan);border-right:2px solid var(--cyan);}
+
+/* Top HUD */
+.hud-top{
+  position:fixed;
+  top:20px;left:80px;right:80px;
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-start;
+  z-index:7;
+}
+
+.hud-card{
+  padding:10px 18px;
+  background:rgba(0,0,0,.55);
+  border:1px solid rgba(0,245,255,.2);
+  border-radius:4px;
+  backdrop-filter:blur(20px);
+  position:relative;
+  overflow:hidden;
+}
+.hud-card::before{
+  content:'';
+  position:absolute;
+  top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,var(--cyan),transparent);
+}
+
+.logo{
+  font-family:'Orbitron',monospace;
+  font-size:16px;
+  font-weight:900;
+  letter-spacing:4px;
+  color:var(--cyan);
+  text-shadow:0 0 20px var(--cyan);
+}
+.sub{
+  font-size:11px;
+  letter-spacing:2px;
+  opacity:.5;
+  margin-top:2px;
+}
+
+.stat-row{
+  display:flex;
+  gap:20px;
+}
+.stat{
+  text-align:center;
+}
+.stat-val{
+  font-family:'Orbitron',monospace;
+  font-size:20px;
+  font-weight:700;
+  color:var(--cyan);
+  text-shadow:0 0 15px var(--cyan);
+  line-height:1;
+}
+.stat-lbl{
+  font-size:10px;
+  letter-spacing:2px;
+  opacity:.5;
+  margin-top:2px;
+}
+
+/* Mode buttons */
+.mode-btn{
+  padding:8px 16px;
+  border:1px solid rgba(255,255,255,.15);
+  background:rgba(0,0,0,.4);
+  border-radius:4px;
+  font-family:'Rajdhani',sans-serif;
+  font-size:13px;
+  letter-spacing:1px;
+  color:#fff;
+  cursor:pointer;
+  transition:.2s;
+  position:relative;
+  overflow:hidden;
+}
+.mode-btn.active{
+  border-color:var(--cyan);
+  color:var(--cyan);
+  box-shadow:0 0 20px rgba(0,245,255,.3);
+}
+.mode-btn:hover{
+  background:rgba(0,245,255,.08);
+}
+.mode-row{
+  display:flex;gap:8px;flex-direction:column;align-items:flex-end;
+}
+
+/* Bottom status bar */
+.hud-bottom{
+  position:fixed;
+  bottom:20px;
+  left:50%;
+  transform:translateX(-50%);
+  z-index:7;
+  display:flex;
+  gap:12px;
+  align-items:center;
+}
+
+.gesture-display{
+  padding:12px 28px;
+  background:rgba(0,0,0,.6);
+  border:1px solid rgba(0,245,255,.25);
+  border-radius:4px;
+  backdrop-filter:blur(20px);
+  font-family:'Orbitron',monospace;
+  font-size:13px;
+  letter-spacing:3px;
+  color:var(--cyan);
+  text-shadow:0 0 15px var(--cyan);
+  min-width:280px;
+  text-align:center;
+  position:relative;
+}
+.gesture-display::before{
+  content:'GESTURE';
+  position:absolute;
+  top:-9px;left:50%;
+  transform:translateX(-50%);
+  font-size:9px;
+  letter-spacing:3px;
+  background:rgba(0,245,255,.15);
+  border:1px solid rgba(0,245,255,.3);
+  padding:1px 8px;
+  border-radius:2px;
+  color:var(--cyan);
+}
+
+.face-display{
+  padding:12px 20px;
+  background:rgba(0,0,0,.6);
+  border:1px solid rgba(255,0,170,.25);
+  border-radius:4px;
+  backdrop-filter:blur(20px);
+  font-family:'Orbitron',monospace;
+  font-size:11px;
+  letter-spacing:2px;
+  color:var(--magenta);
+  text-shadow:0 0 12px var(--magenta);
+  position:relative;
+}
+.face-display::before{
+  content:'FACE';
+  position:absolute;
+  top:-9px;left:50%;
+  transform:translateX(-50%);
+  font-size:9px;
+  letter-spacing:3px;
+  background:rgba(255,0,170,.15);
+  border:1px solid rgba(255,0,170,.3);
+  padding:1px 8px;
+  border-radius:2px;
+  color:var(--magenta);
+}
+
+/* Draw mode banner */
+.draw-hint{
+  position:fixed;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  font-family:'Orbitron',monospace;
+  font-size:32px;
+  font-weight:900;
+  letter-spacing:6px;
+  color:var(--orange);
+  text-shadow:0 0 40px var(--orange),0 0 80px rgba(255,107,0,.4);
+  opacity:0;
+  transition:.4s;
+  z-index:8;
+  pointer-events:none;
+}
+.draw-hint.show{opacity:1;}
+
+/* Loader */
+.loader{
+  position:fixed;inset:0;
+  background:var(--dark);
+  display:flex;align-items:center;justify-content:center;flex-direction:column;
+  z-index:100;
+  transition:1s;
+}
+.loader-logo{
+  font-family:'Orbitron',monospace;
+  font-size:36px;
+  font-weight:900;
+  letter-spacing:8px;
+  color:var(--cyan);
+  text-shadow:0 0 40px var(--cyan);
+  margin-bottom:30px;
+  animation:pulse 2s ease-in-out infinite;
+}
+@keyframes pulse{
+  0%,100%{opacity:1;}50%{opacity:.4;}
+}
+.load-bar-wrap{
+  width:300px;height:3px;
+  background:rgba(255,255,255,.1);
+  border-radius:2px;
+  overflow:hidden;
+  margin-bottom:14px;
+}
+.load-bar{
+  height:100%;
+  background:linear-gradient(90deg,var(--cyan),var(--magenta));
+  border-radius:2px;
+  animation:load 2s ease forwards;
+  box-shadow:0 0 15px var(--cyan);
+}
+@keyframes load{
+  0%{width:0;}100%{width:100%;}
+}
+.load-text{
+  font-size:11px;
+  letter-spacing:4px;
+  opacity:.4;
+  font-family:'Orbitron',monospace;
+}
+
+/* Fullscreen btn */
+.fs-btn{
+  position:fixed;
+  bottom:20px;right:20px;
+  z-index:7;
+  padding:9px 14px;
+  background:rgba(0,0,0,.5);
+  border:1px solid rgba(255,255,255,.15);
+  border-radius:4px;
+  cursor:pointer;
+  font-size:16px;
+  transition:.2s;
+}
+.fs-btn:hover{border-color:var(--cyan);}
+</style>
+</head>
+<body>
+
+<div id="cursor"></div>
+
+<div class="scanlines"></div>
+<div class="corner tl"></div>
+<div class="corner tr"></div>
+<div class="corner bl"></div>
+<div class="corner br"></div>
+
+<div class="loader" id="loader">
+  <div class="loader-logo">NEXUS AI</div>
+  <div class="load-bar-wrap"><div class="load-bar"></div></div>
+  <div class="load-text">LOADING NEURAL TRACKING ENGINE...</div>
+</div>
+
+<video id="video" autoplay playsinline muted></video>
+<canvas id="canvas"></canvas>
+
+<!-- HUD TOP -->
+<div class="hud-top">
+  <div class="hud-card">
+    <div class="logo">NEXUS AI</div>
+    <div class="sub">GESTURE + FACE TRACKING ENGINE v3.0</div>
+  </div>
+
+  <div class="hud-card">
+    <div class="stat-row">
+      <div class="stat">
+        <div class="stat-val" id="fpsStat">--</div>
+        <div class="stat-lbl">FPS</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val" id="handStat" style="color:var(--green);text-shadow:0 0 15px var(--green);">0</div>
+        <div class="stat-lbl">HANDS</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val" id="boxStat" style="color:var(--orange);text-shadow:0 0 15px var(--orange);">0</div>
+        <div class="stat-lbl">BOXES</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mode-row">
+    <div class="mode-btn active" id="btnDraw" onclick="setMode('draw')">✦ AIR DRAW BOX</div>
+    <div class="mode-btn" id="btnTrack" onclick="setMode('track')">◈ TRACK ONLY</div>
+    <div class="mode-btn" id="btnClear" onclick="clearBoxes()">⊘ CLEAR ALL</div>
+  </div>
+</div>
+
+<!-- HUD BOTTOM -->
+<div class="hud-bottom">
+  <div class="face-display" id="faceBox">NO FACE</div>
+  <div class="gesture-display" id="gestureBox">WAITING...</div>
+</div>
+
+<div class="draw-hint" id="drawHint">DRAWING BOX</div>
+<div class="fs-btn" onclick="document.documentElement.requestFullscreen()">⛶</div>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────────────
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const video = document.getElementById('video');
+const loader = document.getElementById('loader');
+
+canvas.width = innerWidth;
+canvas.height = innerHeight;
+window.onresize = () => { canvas.width = innerWidth; canvas.height = innerHeight; };
+
+// Cursor
+const cursorEl = document.getElementById('cursor');
+document.addEventListener('mousemove', e => {
+  cursorEl.style.left = e.clientX + 'px';
+  cursorEl.style.top = e.clientY + 'px';
+});
+
+// ─── Particles ────────────────────────────────────────────────────────────
+let particles = [];
+function spawnParticle(x, y, color, count = 1) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y, color,
+      vx: (Math.random() - .5) * 4,
+      vy: (Math.random() - .5) * 4,
+      life: 35 + Math.random() * 20,
+      size: 1.5 + Math.random() * 2
+    });
+  }
+}
+
+function renderParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy;
+    p.vy += .05;
+    p.life--;
+    const alpha = p.life / 55;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fillStyle = p.color + Math.floor(alpha * 255).toString(16).padStart(2, '0');
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = p.color;
+    ctx.fill();
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+  ctx.shadowBlur = 0;
+}
+
+// ─── Drawing helpers ──────────────────────────────────────────────────────
+function glowLine(x1, y1, x2, y2, color, w = 3) {
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  ctx.shadowBlur = 22;
+  ctx.shadowColor = color;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+function glowDot(x, y, r, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.shadowBlur = 20;
+  ctx.shadowColor = color;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+// ─── Boxes (air draw) ─────────────────────────────────────────────────────
+let drawnBoxes = [];
+let currentBox = null;
+let mode = 'draw'; // 'draw' | 'track'
+let isDrawing = false;
+let drawHintTimer = null;
+
+function setMode(m) {
+  mode = m;
+  document.getElementById('btnDraw').classList.toggle('active', m === 'draw');
+  document.getElementById('btnTrack').classList.toggle('active', m === 'track');
+}
+
+function clearBoxes() {
+  drawnBoxes = [];
+  document.getElementById('boxStat').innerText = '0';
+}
+
+const BOX_COLORS = ['#00f5ff', '#ff00aa', '#00ff88', '#ffe000', '#ff6b00', '#aa00ff'];
+let boxColorIdx = 0;
+
+function renderBoxes() {
+  drawnBoxes.forEach((b, i) => {
+    const age = (Date.now() - b.created) / 1000;
+    const pulse = .6 + .4 * Math.sin(Date.now() * .004 + i);
+
+    // Glow box fill
+    ctx.beginPath();
+    ctx.rect(b.x, b.y, b.w, b.h);
+    ctx.fillStyle = b.color + '18';
+    ctx.fill();
+
+    // Border with glow
+    ctx.strokeStyle = b.color;
+    ctx.lineWidth = 2;
+    ctx.shadowBlur = 25 * pulse;
+    ctx.shadowColor = b.color;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Animated corner marks
+    const cs = 16;
+    [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].forEach(([cx, cy], ci) => {
+      const dx = ci % 2 === 0 ? 1 : -1;
+      const dy = ci < 2 ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + dy * cs);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx + dx * cs, cy);
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 3;
+      ctx.shadowBlur = 15;
+      ctx.shadowColor = b.color;
+      ctx.stroke();
+    });
+    ctx.shadowBlur = 0;
+
+    // Label
+    ctx.fillStyle = b.color;
+    ctx.font = '700 11px Orbitron, monospace';
+    ctx.letterSpacing = '2px';
+    ctx.fillText(`BOX-${String(i + 1).padStart(2, '0')}`, b.x + 6, b.y - 7);
+
+    // Dim/destroy old boxes after 10s
+    if (age > 10) drawnBoxes.splice(i, 1);
+  });
+  document.getElementById('boxStat').innerText = drawnBoxes.length;
+}
+
+// ─── Gesture Detection ────────────────────────────────────────────────────
+function lx(lm, i) { return canvas.width - lm[i].x * canvas.width; }
+function ly(lm, i) { return lm[i].y * canvas.height; }
+
+function dist(lm, a, b) {
+  const dx = lx(lm, a) - lx(lm, b);
+  const dy = ly(lm, a) - ly(lm, b);
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function fingerUp(lm, tip, pip) {
+  return lm[tip].y < lm[pip].y;
+}
+
+function detectGesture(lm) {
+  const i = fingerUp(lm, 8, 6);
+  const m = fingerUp(lm, 12, 10);
+  const r = fingerUp(lm, 16, 14);
+  const p = fingerUp(lm, 20, 18);
+  const t = lm[4].x < lm[3].x; // thumb extended (mirrored)
+
+  if (i && m && r && p && t) return { name: 'OPEN PALM', color: '#00f5ff', emoji: '✋' };
+  if (!i && !m && !r && !p) return { name: 'FIST', color: '#ff00aa', emoji: '✊' };
+  if (i && !m && !r && !p) return { name: 'POINTING', color: '#00ff88', emoji: '☝️' };
+  if (i && m && !r && !p) return { name: 'PEACE / V', color: '#ffe000', emoji: '✌️' };
+  if (!i && !m && !r && p) return { name: 'PINKY OUT', color: '#aa00ff', emoji: '🤙' };
+  if (t && !i && !m && !r && !p) return { name: 'THUMBS UP', color: '#ff6b00', emoji: '👍' };
+  if (i && m && r && !p) return { name: 'THREE', color: '#00f5ff', emoji: '🤟' };
+  return { name: 'TRACKING', color: '#ffffff', emoji: '👋' };
+}
+
+// ─── Box Drawing with Index-Thumb pinch ──────────────────────────────────
+// Pinch = index tip (8) close to thumb tip (4)
+let pinchStart = null;
+
+function isPinching(lm) {
+  return dist(lm, 4, 8) < 40;
+}
+
+function handleBoxDrawing(lm) {
+  if (mode !== 'draw') { isDrawing = false; pinchStart = null; return; }
+
+  const px = lx(lm, 8);
+  const py = ly(lm, 8);
+
+  if (isPinching(lm)) {
+    if (!pinchStart) {
+      pinchStart = { x: px, y: py };
+      boxColorIdx = (boxColorIdx + 1) % BOX_COLORS.length;
+      isDrawing = true;
+      showDrawHint(true);
+    }
+    // Live preview box
+    currentBox = {
+      x: Math.min(pinchStart.x, px),
+      y: Math.min(pinchStart.y, py),
+      w: Math.abs(px - pinchStart.x),
+      h: Math.abs(py - pinchStart.y),
+      color: BOX_COLORS[boxColorIdx]
+    };
+  } else {
+    if (pinchStart && isDrawing) {
+      // Commit box
+      if (currentBox && currentBox.w > 20 && currentBox.h > 20) {
+        drawnBoxes.push({ ...currentBox, created: Date.now() });
+      }
+      pinchStart = null;
+      currentBox = null;
+      isDrawing = false;
+      showDrawHint(false);
+    }
+  }
+}
+
+function showDrawHint(show) {
+  const el = document.getElementById('drawHint');
+  if (show) el.classList.add('show');
+  else el.classList.remove('show');
+}
+
+function renderCurrentBox() {
+  if (!currentBox) return;
+  const b = currentBox;
+  const t = Date.now() * .01;
+
+  ctx.beginPath();
+  ctx.rect(b.x, b.y, b.w, b.h);
+  ctx.fillStyle = b.color + '22';
+  ctx.fill();
+
+  // Dashed animated border
+  ctx.setLineDash([10, 5]);
+  ctx.lineDashOffset = -t % 30;
+  ctx.strokeStyle = b.color;
+  ctx.lineWidth = 2;
+  ctx.shadowBlur = 30;
+  ctx.shadowColor = b.color;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.shadowBlur = 0;
+
+  // Size label
+  ctx.fillStyle = b.color;
+  ctx.font = '700 10px Orbitron, monospace';
+  ctx.fillText(`${Math.round(b.w)} × ${Math.round(b.h)}`, b.x + b.w / 2 - 30, b.y + b.h / 2);
+}
+
+// ─── Hand Skeleton ────────────────────────────────────────────────────────
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],
+  [0,17]
+];
+
+const FINGER_COLORS = ['#00f5ff','#ff00aa','#00ff88','#ffe000','#ff6b00'];
+
+function renderHand(lm, gesture) {
+  const color = gesture.color;
+
+  // Connections
+  CONNECTIONS.forEach(([a, b], i) => {
+    glowLine(lx(lm, a), ly(lm, a), lx(lm, b), ly(lm, b), FINGER_COLORS[i % 5], 2.5);
+  });
+
+  // Joints
+  lm.forEach((pt, i) => {
+    const x = canvas.width - pt.x * canvas.width;
+    const y = pt.y * canvas.height;
+    const r = i === 0 ? 7 : (i % 4 === 0 ? 6 : 4);
+    glowDot(x, y, r, FINGER_COLORS[i % 5]);
+    spawnParticle(x, y, FINGER_COLORS[i % 5], i === 8 ? 2 : 0); // extra on index tip
+  });
+
+  // Pinch indicator
+  const p4x = lx(lm, 4), p4y = ly(lm, 4);
+  const p8x = lx(lm, 8), p8y = ly(lm, 8);
+  const d = dist(lm, 4, 8);
+  if (d < 60) {
+    const alpha = 1 - d / 60;
+    glowLine(p4x, p4y, p8x, p8y, `rgba(255,107,0,${alpha})`, 3);
+    if (d < 40) {
+      const mx = (p4x + p8x) / 2, my = (p4y + p8y) / 2;
+      glowDot(mx, my, 12, '#ff6b00');
+    }
+  }
+}
+
+// ─── Face Mesh ────────────────────────────────────────────────────────────
+// Key face landmarks
+const FACE_OUTLINE = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+const LEFT_EYE = [362,382,381,380,374,373,390,249,263,466,388,387,386,385,384,398];
+const RIGHT_EYE = [33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246];
+const LIPS_OUTER = [61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146];
+
+function renderFace(lm) {
+  const W = canvas.width, H = canvas.height;
+  function fx(pt) { return W - pt.x * W; }
+  function fy(pt) { return pt.y * H; }
+
+  // Face outline
+  ctx.beginPath();
+  FACE_OUTLINE.forEach((idx, i) => {
+    const pt = lm[idx];
+    i === 0 ? ctx.moveTo(fx(pt), fy(pt)) : ctx.lineTo(fx(pt), fy(pt));
+  });
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(255,0,170,.4)';
+  ctx.lineWidth = 1.5;
+  ctx.shadowBlur = 15;
+  ctx.shadowColor = '#ff00aa';
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Eyes
+  [LEFT_EYE, RIGHT_EYE].forEach(eye => {
+    ctx.beginPath();
+    eye.forEach((idx, i) => {
+      const pt = lm[idx];
+      i === 0 ? ctx.moveTo(fx(pt), fy(pt)) : ctx.lineTo(fx(pt), fy(pt));
+    });
+    ctx.closePath();
+    ctx.strokeStyle = 'rgba(0,245,255,.7)';
+    ctx.lineWidth = 1.2;
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = '#00f5ff';
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  });
+
+  // Lips
+  ctx.beginPath();
+  LIPS_OUTER.forEach((idx, i) => {
+    const pt = lm[idx];
+    i === 0 ? ctx.moveTo(fx(pt), fy(pt)) : ctx.lineTo(fx(pt), fy(pt));
+  });
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(255,107,0,.6)';
+  ctx.lineWidth = 1.5;
+  ctx.shadowBlur = 12;
+  ctx.shadowColor = '#ff6b00';
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Nose bridge
+  [[1,4],[4,5],[4,6]].forEach(([a, b]) => {
+    const ptA = lm[a], ptB = lm[b];
+    glowLine(fx(ptA), fy(ptA), fx(ptB), fy(ptB), 'rgba(0,255,136,.4)', 1);
+  });
+
+  // Key feature dots
+  [1, 4, 33, 263, 61, 291].forEach(idx => {
+    const pt = lm[idx];
+    glowDot(fx(pt), fy(pt), 2.5, '#ff00aa');
+  });
+
+  // Face center crosshair
+  const nose = lm[1];
+  const nx = fx(nose), ny = fy(nose);
+  const cr = 18;
+  [[nx - cr, ny, nx - cr / 2, ny], [nx + cr / 2, ny, nx + cr, ny],
+   [nx, ny - cr, nx, ny - cr / 2], [nx, ny + cr / 2, nx, ny + cr]].forEach(([x1, y1, x2, y2]) => {
+    glowLine(x1, y1, x2, y2, '#ff00aa', 1.5);
+  });
+
+  // Emotion: mouth open?
+  const topLip = lm[13], botLip = lm[14];
+  const mouthOpen = Math.abs(topLip.y - botLip.y) * H > 12;
+  document.getElementById('faceBox').innerText = mouthOpen ? 'TALKING' : 'FACE LOCKED';
+}
+
+// ─── FPS ──────────────────────────────────────────────────────────────────
+let lastT = performance.now();
+function calcFPS() {
+  const now = performance.now();
+  const fps = Math.round(1000 / (now - lastT));
+  lastT = now;
+  document.getElementById('fpsStat').innerText = fps;
+}
+
+// ─── MediaPipe Setup ──────────────────────────────────────────────────────
+let faceLandmarks = null;
+let handLandmarks = null;
+
+// Face Mesh
+const faceMesh = new FaceMesh({
+  locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}`
+});
+faceMesh.setOptions({
+  maxNumFaces: 1,
+  refineLandmarks: true,
+  minDetectionConfidence: .5,
+  minTrackingConfidence: .5
+});
+faceMesh.onResults(r => {
+  faceLandmarks = r.multiFaceLandmarks?.[0] || null;
+  if (!faceLandmarks) document.getElementById('faceBox').innerText = 'NO FACE';
+});
+
+// Hands
+const hands = new Hands({
+  locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+});
+hands.setOptions({
+  maxNumHands: 2,
+  modelComplexity: 1,
+  minDetectionConfidence: .7,
+  minTrackingConfidence: .7
+});
+hands.onResults(r => {
+  handLandmarks = r.multiHandLandmarks || [];
+  document.getElementById('handStat').innerText = handLandmarks.length;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  renderParticles();
+  renderBoxes();
+  renderCurrentBox();
+
+  if (faceLandmarks) renderFace(faceLandmarks);
+
+  if (handLandmarks.length > 0) {
+    const lm = handLandmarks[0];
+    const gesture = detectGesture(lm);
+    document.getElementById('gestureBox').innerText = gesture.emoji + '  ' + gesture.name;
+    document.getElementById('gestureBox').style.color = gesture.color;
+    document.getElementById('gestureBox').style.textShadow = `0 0 20px ${gesture.color}`;
+    document.getElementById('gestureBox').style.borderColor = gesture.color + '55';
+
+    renderHand(lm, gesture);
+    handleBoxDrawing(lm);
+
+    // Second hand
+    if (handLandmarks[1]) {
+      const g2 = detectGesture(handLandmarks[1]);
+      renderHand(handLandmarks[1], g2);
+    }
+  } else {
+    document.getElementById('gestureBox').innerText = 'NO HAND DETECTED';
+    document.getElementById('gestureBox').style.color = '#ffffff';
+    document.getElementById('gestureBox').style.textShadow = '0 0 15px #fff';
+    pinchStart = null; currentBox = null; isDrawing = false; showDrawHint(false);
+  }
+
+  calcFPS();
+});
+
+// ─── Camera ───────────────────────────────────────────────────────────────
+let frameCount = 0;
+const camera = new Camera(video, {
+  onFrame: async () => {
+    frameCount++;
+    // Alternate between face and hand to keep perf smooth
+    if (frameCount % 2 === 0) await faceMesh.send({ image: video });
+    await hands.send({ image: video });
+  },
+  width: 1280,
+  height: 720
+});
+
+navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } })
+  .then(stream => {
+    video.srcObject = stream;
+    camera.start();
+    setTimeout(() => {
+      loader.style.opacity = '0';
+      setTimeout(() => loader.style.display = 'none', 900);
+    }, 2000);
+  })
+  .catch(() => {
+    document.getElementById('loader').innerHTML = '<div style="color:#ff00aa;font-family:Orbitron;letter-spacing:3px;">CAMERA ACCESS DENIED</div>';
+  });
+</script>
+</body>
+</html>
